@@ -205,7 +205,7 @@ let actx=null;
 const beep=ok=>{try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;o.type='triangle';o.connect(g);g.connect(actx.destination);(ok?[660,990]:[330,220]).forEach((f,i)=>o.frequency.setValueAtTime(f,t+i*.12));g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+.35);o.start(t);o.stop(t+.36)}catch(e){}};
 
 /* ================= 가족 동기화 (Firebase) ================= */
-let fb=null,user=null,fid=null,fam=null,uf=null,up=null,fbTry=null;
+let fb=null,user=null,fid=null,fam=null,uf=null,up=null,fbTry=null,lastErr='';
 const AE={'auth/invalid-credential':'이메일이나 비밀번호가 맞지 않아요','auth/wrong-password':'비밀번호가 맞지 않아요','auth/user-not-found':'가입된 이메일이 아니에요. 처음이면 가입을 눌러 주세요','auth/email-already-in-use':'이미 가입된 이메일이에요. 로그인을 눌러 주세요','auth/weak-password':'비밀번호는 6자 이상이어야 해요','auth/invalid-email':'이메일 형식을 확인해 주세요','auth/missing-password':'비밀번호를 넣어 주세요','auth/popup-closed-by-user':'로그인 창이 닫혔어요','auth/cancelled-popup-request':'로그인 창이 닫혔어요','auth/unauthorized-domain':'Firebase 승인된 도메인에 이 주소를 추가해 주세요','auth/network-request-failed':'인터넷 연결을 확인해 주세요','auth/too-many-requests':'잠시 후 다시 시도해 주세요','auth/operation-not-allowed':'Firebase Authentication에서 익명 로그인을 켜 주세요','auth/admin-restricted-operation':'Firebase Authentication에서 익명 로그인을 켜 주세요'};
 const aerr=e=>AE[e&&e.code]||('잠시 후 다시 해 주세요 ('+((e&&(e.code||e.message))||'')+')');
 function fbInit(){
@@ -216,17 +216,18 @@ function fbInit(){
     const ap=A.initializeApp(C,'math3');let db;
     try{db=F.initializeFirestore(ap,{localCache:F.persistentLocalCache()})}catch(e){db=F.getFirestore(ap)}
     const auth=Au.getAuth(ap);fb={Au,F,db,auth};
-    Au.onAuthStateChanged(auth,u=>{if(!u){Au.signInAnonymously(auth).catch(e=>{toast(aerr(e));onUser(null)});return}onUser(u)});
+    Au.onAuthStateChanged(auth,u=>{if(!u){Au.signInAnonymously(auth).catch(e=>{lastErr=aerr(e);toast(lastErr);onUser(null)});return}lastErr='';onUser(u)});
     return fb;
-  }).catch(e=>{console.warn(e);fbTry=null;return null});
+  }).catch(e=>{console.warn(e);fbTry=null;lastErr='Firebase를 불러오지 못했어요 ('+(e&&(e.code||e.message)||'')+')';rerender();return null});
 }
 const myName=()=>store.me||'가족';
 async function onUser(u){
   stopSync();user=u||null;
   if(!user){rerender();return}
+  rerender();
   const {F,db}=fb;let cur=null;
-  try{const s=await F.getDoc(F.doc(db,'mathUsers',user.uid));cur=s.exists()?(s.data().family||null):null}
-  catch(e){toast('인터넷이 연결되면 가족 기록과 맞춰요');setTimeout(()=>{if(user===u)onUser(u)},15000);rerender();return}
+  try{const s=await Promise.race([F.getDoc(F.doc(db,'mathUsers',user.uid)),new Promise((_,j)=>setTimeout(()=>j({code:'timeout'}),12000))]);cur=s.exists()?(s.data().family||null):null}
+  catch(e){lastErr=e.code==='permission-denied'?'Firestore 규칙이 아직 게시되지 않았어요 (mathUsers)':(e.code==='timeout'?'Firestore 서버에 연결되지 않아요 (12초 넘게 응답 없음)':'가족 기록을 읽지 못했어요 ('+(e.code||e.message)+')');toast(lastErr);setTimeout(()=>{if(user===u)onUser(u)},15000);rerender();return}
   if(user!==u)return;
   let p=null;try{p=JSON.parse(localStorage.getItem('math3join')||'null')}catch(e){}
   if(p){localStorage.removeItem('math3join');if(p.fid!==cur&&await tryJoin(p))cur=p.fid}
@@ -269,7 +270,7 @@ async function createFam(){
     await F.setDoc(F.doc(db,'mathUsers',user.uid),{family:id});
     store.plays.slice(0,30).forEach(p=>F.addDoc(F.collection(db,'mathFamilies',id,'plays'),cleanPlay(p)).catch(()=>{}));
     return id;
-  }catch(e){toast('계정에 저장하지 못했어요 ('+(e.code||'')+')');return null}
+  }catch(e){lastErr=e.code==='permission-denied'?'Firestore 규칙이 아직 게시되지 않았어요 (mathFamilies)':'가족 기록을 만들지 못했어요 ('+(e.code||e.message)+')';toast(lastErr);return null}
 }
 function startSync(id){
   const {F,db}=fb;fid=id;store.synced=true;save();
@@ -444,8 +445,8 @@ const GN=k=>k==='mission'?'오늘의 미션':(GAMES[k]?GAMES[k].t:k);
 function parent(){
   view='parent';const cfg=!!window.FIREBASE_CONFIG;let acct='',famH='';
   if(!cfg)acct=`<p>firebase-config.js가 비어 있어서 이 기기에만 저장돼요.</p>`;
-  else if(!user)acct=`<p>가족 기록에 연결하는 중이에요. 인터넷을 확인해 주세요.</p>${localStorage.getItem('math3join')?'<p class="note">초대받은 링크로 들어왔어요. 연결되면 바로 가족에 참여돼요.</p>':''}`;
-  else acct=`<p>${fid?'이 폰은 가족 기록에 연결돼 있어요. 따로 로그인할 필요 없어요.':'가족 기록에 연결하는 중…'}</p><p class="note">앱을 지우거나 폰을 바꾸면 이 연결이 끊겨요. 그땐 다른 가족 폰에서 초대 링크를 받아 다시 참여하면 기록이 그대로 돌아와요.</p>`;
+  else if(!user||!fid)acct=`<p>가족 기록에 연결하는 중이에요. (${!fb?'1단계: Firebase 불러오는 중':!user?'2단계: 익명 로그인 중':'3단계: 가족 기록 찾는 중'})</p>${lastErr?`<p class="note">문제: ${esc(lastErr)}</p>`:''}<div class="row" style="justify-content:flex-start"><button class="ghost" id="retry">다시 연결</button></div>${localStorage.getItem('math3join')?'<p class="note">초대받은 링크로 들어왔어요. 연결되면 바로 가족에 참여돼요.</p>':''}`;
+  else acct=`<p>이 폰은 가족 기록에 연결돼 있어요. 따로 로그인할 필요 없어요.</p><p class="note">앱을 지우거나 폰을 바꾸면 이 연결이 끊겨요. 그땐 다른 가족 폰에서 초대 링크를 받아 다시 참여하면 기록이 그대로 돌아와요.</p>`;
   if(user&&fam){const own=fam.owner===user.uid,ms=Object.entries(obj(fam.members)).sort((a,b)=>(a[1].at||0)-(b[1].at||0));
     famH=`<section class="panel"><h2>가족</h2><p>여기 있는 사람끼리 별, 기록, 설정을 같이 써요. 내 이름은 아래에서 바꿀 수 있어요.</p><div style="margin-top:8px">${ms.map(([u,m])=>`<div class="mem"><span>${esc(m&&m.name||'가족')}${u===fam.owner?'<small>만든 사람</small>':''}${u===user.uid?'<small>나</small>':''}</span>${own&&u!==user.uid?`<button class="ghost" data-kick="${esc(u)}">내보내기</button>`:''}</div>`).join('')}</div>
     <button class="go" id="inv">남편(가족) 초대하기</button>
@@ -464,6 +465,7 @@ function parent(){
   <section class="panel"><h2>게임별 최고 기록</h2><ul class="log">${Object.keys(GAMES).map(k=>`<li><span>${GAMES[k].t}</span><b>${store.best[k]!=null?store.best[k]+' / 10':'-'}</b></li>`).join('')}</ul></section>
   <section class="panel"><h2>최근 기록</h2>${plays.length?`<ul class="log">${plays.slice(0,20).map(p=>`<li><span>${esc(GN(p.game))}${p.by&&names[p.by]&&Object.keys(names).length>1?` <small class="sub">${esc(names[p.by].name)} 폰</small>`:''}</span><span><b>${+p.ok} / ${+p.total}</b> <time>${fmtD(p.at)}</time></span></li>`).join('')}</ul>`:'<p>아직 기록이 없어요.</p>'}</section></section>`;
   const on=(id,f)=>{const e=$('#'+id);if(e)e.onclick=f};
+  on('retry',async()=>{lastErr='';toast('다시 연결하는 중…');const f=await fbInit();if(!f)return;if(!f.auth.currentUser){try{await f.Au.signInAnonymously(f.auth)}catch(e){lastErr=aerr(e);toast(lastErr);rerender()}}else onUser(f.auth.currentUser)});
   on('inv',share);
   on('meS',()=>{const v=$('#me').value.trim().slice(0,12);if(!v)return;store.me=v;save();cw({['members.'+user.uid+'.name']:v});$('#me').blur();toast('이름을 저장했어요')});
   on('rot',()=>{if(!confirm('초대 링크를 새로 만들까요? 예전 링크로는 더 이상 참여할 수 없어요.'))return;cw({inviteCode:rid(24)});toast('새 초대 링크를 만들었어요')});
