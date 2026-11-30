@@ -1,5 +1,5 @@
 // 앱 화면을 고쳐 올렸다면 아래 VERSION 숫자를 올려 주세요.
-const VERSION = 'math3-v6';
+const VERSION = 'math3-v7';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

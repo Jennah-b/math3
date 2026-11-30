@@ -216,8 +216,9 @@ function fbInit(){
   return fbTry=Promise.all([imp('app'),imp('auth'),imp('firestore')]).then(([A,Au,F])=>{
     const ap=A.initializeApp(C,'math3');let db;
     try{db=F.initializeFirestore(ap,{localCache:F.persistentLocalCache()})}catch(e){db=F.getFirestore(ap)}
-    const auth=Au.getAuth(ap);fb={Au,F,db,auth};
-    Au.onAuthStateChanged(auth,u=>{if(!u){Promise.race([Au.signInAnonymously(auth),new Promise((_,j)=>setTimeout(()=>j({code:'익명 로그인이 20초 넘게 응답이 없어요'}),20000))]).catch(e=>{lastErr=aerr(e);toast(lastErr);onUser(null)});return}lastErr='';onUser(u)});
+    let auth;try{auth=Au.initializeAuth(ap,{persistence:[Au.indexedDBLocalPersistence,Au.browserLocalPersistence]})}catch(e){auth=Au.getAuth(ap)}fb={Au,F,db,auth};let seen=false;
+    setTimeout(()=>{if(seen||user)return;lastErr='로그인 준비가 15초 넘게 안 끝나요. 바로 익명 로그인을 시도해요';rerender();Au.signInAnonymously(auth).catch(e=>{lastErr=aerr(e);rerender()})},15000);
+    Au.onAuthStateChanged(auth,u=>{seen=true;if(!u){Promise.race([Au.signInAnonymously(auth),new Promise((_,j)=>setTimeout(()=>j({code:'익명 로그인이 20초 넘게 응답이 없어요'}),20000))]).catch(e=>{lastErr=aerr(e);toast(lastErr);onUser(null)});return}lastErr='';onUser(u)});
     return fb;
   }).catch(e=>{console.warn(e);fbTry=null;lastErr='Firebase를 불러오지 못했어요 ('+(e&&(e.code||e.message)||'')+')';rerender();return null});
 }
