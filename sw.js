@@ -1,5 +1,5 @@
 // 앱 화면을 고쳐 올렸다면 아래 VERSION 숫자를 올려 주세요.
-const VERSION = 'math3-v4';
+const VERSION = 'math3-v6';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -16,7 +16,8 @@ self.addEventListener('fetch', e => {
   if (url.origin === location.origin) {
     if (!url.pathname.startsWith(scope.pathname)) return;
     // 내 파일: 인터넷이 되면 최신, 안 되면 저장본
-    e.respondWith(fetch(req).then(r => {
+    // GitHub Pages가 10분 동안 예전 파일을 주지 않도록 항상 새로 확인해요.
+    e.respondWith(fetch(url.href, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); }
       return r;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));

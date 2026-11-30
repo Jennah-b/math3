@@ -207,16 +207,17 @@ const beep=ok=>{try{actx=actx||new(window.AudioContext||window.webkitAudioContex
 /* ================= 가족 동기화 (Firebase) ================= */
 let fb=null,user=null,fid=null,fam=null,uf=null,up=null,fbTry=null,lastErr='';
 const AE={'auth/invalid-credential':'이메일이나 비밀번호가 맞지 않아요','auth/wrong-password':'비밀번호가 맞지 않아요','auth/user-not-found':'가입된 이메일이 아니에요. 처음이면 가입을 눌러 주세요','auth/email-already-in-use':'이미 가입된 이메일이에요. 로그인을 눌러 주세요','auth/weak-password':'비밀번호는 6자 이상이어야 해요','auth/invalid-email':'이메일 형식을 확인해 주세요','auth/missing-password':'비밀번호를 넣어 주세요','auth/popup-closed-by-user':'로그인 창이 닫혔어요','auth/cancelled-popup-request':'로그인 창이 닫혔어요','auth/unauthorized-domain':'Firebase 승인된 도메인에 이 주소를 추가해 주세요','auth/network-request-failed':'인터넷 연결을 확인해 주세요','auth/too-many-requests':'잠시 후 다시 시도해 주세요','auth/operation-not-allowed':'Firebase Authentication에서 익명 로그인을 켜 주세요','auth/admin-restricted-operation':'Firebase Authentication에서 익명 로그인을 켜 주세요'};
-const aerr=e=>AE[e&&e.code]||('잠시 후 다시 해 주세요 ('+((e&&(e.code||e.message))||'')+')');
+const aerr=e=>AE[e&&e.code]||(e&&e.code&&/[가-힣]/.test(e.code)?e.code:null)||('잠시 후 다시 해 주세요 ('+((e&&(e.code||e.message))||'')+')');
 function fbInit(){
   if(fbTry)return fbTry;
   const C=window.FIREBASE_CONFIG;if(!C)return fbTry=Promise.resolve(null);
   const b='https://www.gstatic.com/firebasejs/10.12.2/';
-  return fbTry=Promise.all([import(b+'firebase-app.js'),import(b+'firebase-auth.js'),import(b+'firebase-firestore.js')]).then(([A,Au,F])=>{
+  const imp=n=>Promise.race([import(b+'firebase-'+n+'.js').catch(e=>{throw new Error(n+' 파일을 못 받았어요: '+(e&&e.message||e))}),new Promise((_,j)=>setTimeout(()=>j(new Error(n+' 파일이 20초 넘게 안 와요')),20000))]);
+  return fbTry=Promise.all([imp('app'),imp('auth'),imp('firestore')]).then(([A,Au,F])=>{
     const ap=A.initializeApp(C,'math3');let db;
     try{db=F.initializeFirestore(ap,{localCache:F.persistentLocalCache()})}catch(e){db=F.getFirestore(ap)}
     const auth=Au.getAuth(ap);fb={Au,F,db,auth};
-    Au.onAuthStateChanged(auth,u=>{if(!u){Au.signInAnonymously(auth).catch(e=>{lastErr=aerr(e);toast(lastErr);onUser(null)});return}lastErr='';onUser(u)});
+    Au.onAuthStateChanged(auth,u=>{if(!u){Promise.race([Au.signInAnonymously(auth),new Promise((_,j)=>setTimeout(()=>j({code:'익명 로그인이 20초 넘게 응답이 없어요'}),20000))]).catch(e=>{lastErr=aerr(e);toast(lastErr);onUser(null)});return}lastErr='';onUser(u)});
     return fb;
   }).catch(e=>{console.warn(e);fbTry=null;lastErr='Firebase를 불러오지 못했어요 ('+(e&&(e.code||e.message)||'')+')';rerender();return null});
 }
